@@ -13,7 +13,6 @@ import "dart:isolate";
 
 import "package:ffi/ffi.dart";
 import "package:flutter/foundation.dart";
-import "package:path_provider/path_provider.dart";
 import "package:whisper_flutter_new/bean/_models.dart";
 import "package:whisper_flutter_new/bean/whisper_dto.dart";
 import "package:whisper_flutter_new/download_model.dart";
@@ -27,16 +26,13 @@ class Whisper {
   /// [model] is required
   /// [modelDir] is path where downloaded model will be stored.
   /// Default to library directory
-  const Whisper({required this.model, this.modelDir, this.downloadHost});
+  const Whisper({required this.model, required this.modelDir});
 
   /// model used for transcription
   final WhisperModel model;
 
   /// override of model storage path
-  final String? modelDir;
-
-  // override of model download host
-  final String? downloadHost;
+  final String modelDir;
 
   DynamicLibrary _openLib() {
     if (Platform.isAndroid) {
@@ -46,37 +42,9 @@ class Whisper {
     }
   }
 
-  Future<String> _getModelDir() async {
-    if (modelDir != null) {
-      return modelDir!;
-    }
-    final Directory libraryDirectory = Platform.isAndroid
-        ? await getApplicationSupportDirectory()
-        : await getLibraryDirectory();
-    return libraryDirectory.path;
-  }
-
-  Future<void> _initModel() async {
-    final String modelDir = await _getModelDir();
-    final File modelFile = File(model.getPath(modelDir));
-    final bool isModelExist = modelFile.existsSync();
-    if (isModelExist) {
-      if (kDebugMode) {
-        debugPrint("Use existing model ${model.modelName}");
-      }
-      return;
-    } else {
-      await downloadModel(
-          model: model, destinationPath: modelDir, downloadHost: downloadHost);
-    }
-  }
-
   Future<Map<String, dynamic>> _request({
     required WhisperRequestDto whisperRequest,
   }) async {
-    if (model != WhisperModel.none) {
-      await _initModel();
-    }
     return Isolate.run(
       () async {
         final Pointer<Utf8> data =
@@ -102,11 +70,13 @@ class Whisper {
   Future<WhisperTranscribeResponse> transcribe({
     required TranscribeRequest transcribeRequest,
   }) async {
-    final String modelDir = await _getModelDir();
+    if (!File(modelDir).existsSync()) {
+      throw Exception("$modelDir not found");
+    }
     final Map<String, dynamic> result = await _request(
       whisperRequest: TranscribeRequestDto.fromTranscribeRequest(
         transcribeRequest,
-        model.getPath(modelDir),
+        modelDir,
       ),
     );
     if (kDebugMode) {
